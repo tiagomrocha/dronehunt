@@ -29,24 +29,33 @@
     <div><span id="wave">Onda 1</span> <b id="combo"></b></div>
     <button id="pause" aria-label="Pausar"><i></i><i></i></button>
   </div>
+  <div id="boss" hidden><b>Chefe</b> <span id="bosstip"></span><div><i id="bosshp"></i></div></div>
   <div id="banner" role="status"><strong></strong><span></span></div>
   <p id="note" role="status"></p>
   <div id="bottom">
-    <div id="life"><span>Vida <b id="hpn">100</b></span><div><i id="hp"></i></div></div>
+    <div id="life"><span>Vida <b id="hpn">100</b> <em id="shield"></em></span><div><i id="hp"></i></div></div>
+    <button id="dodge" hidden>Desviar</button>
     <button id="emp" disabled aria-label="Pulso eletromagnético">PEM</button>
   </div>
 </section>
 
 <main id="menu" class="screen">
   <h1>Drone<br>hunt</h1>
-  <p>Eles vêm de todos os lados. Gire o corpo, mire com o celular e derrube cada um antes que acerte você.</p>
+  <p>Gire o corpo, mire com o celular e derrube os drones. Quando mergulharem, dê um passo para o lado.</p>
   <button id="start" class="go"><span>Jogar</span></button>
-  <p class="small">Vamos pedir câmera e movimento. A imagem não sai do seu aparelho. Jogue parado, em um espaço livre e longe de escadas e trânsito. <span id="best"></span></p>
+  <p class="small">Vamos pedir câmera e movimento. A imagem não sai do seu aparelho. Jogue em um espaço livre, com um passo de folga para cada lado, longe de escadas, móveis e trânsito. <span id="best"></span></p>
 </main>
 
 <section id="paused" class="screen">
   <h2>Pausado</h2>
   <button id="resume" class="go">Continuar</button>
+  <button id="mode" class="alt">Desviar: com o corpo</button>
+  <p class="small">Se o jogo não reconhecer seus passos, troque para o botão.</p>
+</section>
+
+<section id="upgrade" class="screen">
+  <h2>Escolha uma melhoria</h2>
+  <div id="cards"></div>
 </section>
 
 <section id="over" class="screen">
@@ -54,6 +63,7 @@
   <div id="final">0</div>
   <p id="record"></p>
   <dl><div><dt>Onda</dt><dd id="s-wave"></dd></div><div><dt>Abates</dt><dd id="s-kills"></dd></div><div><dt>Precisão</dt><dd id="s-acc"></dd></div></dl>
+  <p id="build" class="small"></p>
   <button id="again" class="go">Jogar de novo</button>
 </section>
 <noscript>Ative o JavaScript para jogar.</noscript>

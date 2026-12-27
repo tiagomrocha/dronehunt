@@ -8,6 +8,9 @@ real e drones surgem ao redor do jogador, se aproximam e tentam atingi-lo.
 - Gire o corpo e aponte o celular; a mira fica no centro da tela.
 - Segure o dedo na tela para atirar. Rajadas longas superaquecem a arma.
 - O radar e as setas mostram quem está fora da tela. Com fones, dá para ouvir de que lado vem.
+- Quando aparecer **DESVIE**, dê um passo rápido para o lado. No último instante vale bônus, e o drone fica tonto (dano x2).
+  Na pausa dá para trocar o passo por um botão.
+- Entre as ondas, escolha 1 de 3 melhorias.
 - 8 abates carregam o **PEM**, um pulso que limpa a área próxima.
 - Abates em sequência multiplicam os pontos (até x5). Levar dano zera o multiplicador.
 
@@ -16,8 +19,9 @@ real e drones surgem ao redor do jogador, se aproximam e tentam atingi-lo.
 | Kamikaze | ziguezagueia e mergulha a partir de 7 m |
 | Atirador (onda 2+) | orbita a 10 m e dispara; o projétil pode ser abatido |
 | Pesado (onda 3+) | lento, 7 de vida, dano alto |
+| Chefe (a cada 5 ondas) | destrua os 4 reatores e depois o centro; o raio só se evita desviando ou derrubando um reator |
 
-No computador: arraste para olhar (atira junto), `Espaço` atira, `E` usa o PEM, `Esc` pausa.
+No computador: arraste para olhar (atira junto), `Espaço` atira, `E` usa o PEM, `A`/`D` desvia, `Esc` pausa.
 
 ## Rodar
 
@@ -33,6 +37,8 @@ No GitHub Pages: Settings → Pages → Deploy from a branch → escolha a branc
 | Arquivo | Papel |
 |---|---|
 | `src/sim.js` | regras, ondas e dano; sem DOM. O equilíbrio se ajusta em `TYPES`, `RULES` e `waveSpec` |
+| `src/upgrades.js` | lista de melhorias |
+| `src/dodge.js` | reconhece o passo lateral; sensibilidade em `DODGE.speed` |
 | `src/world.js` | cena Three.js, modelos dos drones, efeitos |
 | `src/sensors.js` | câmera, giroscópio, modo de arrastar |
 | `src/hud.js` | mira, radar, setas, placar |
@@ -43,7 +49,7 @@ No GitHub Pages: Settings → Pages → Deploy from a branch → escolha a branc
 
 ## Limites conhecidos
 
-- O rastreamento é só de rotação (3DoF): andar não aproxima nem afasta os drones.
+- O rastreamento é só de rotação (3DoF): andar não aproxima nem afasta os drones; o passo lateral conta como desvio.
   O Safari do iPhone não oferece WebXR.
 - Sem mapa de profundidade, os drones aparecem na frente de paredes e móveis.
 - O campo de visão da câmera é estimado (`LONG_SIDE_FOV` em `src/view.js`).

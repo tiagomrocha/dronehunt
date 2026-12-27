@@ -1,6 +1,6 @@
 // Todo o som é sintetizado. O zumbido de cada drone é espacializado (HRTF):
 // com fones dá para ouvir de que lado ele vem.
-const BUZZ = { kamikaze: 210, gunner: 150, heavy: 82 };
+const BUZZ = { kamikaze: 210, gunner: 150, heavy: 82, boss: 48 };
 
 export class Sound {
   constructor() { this.buzz = new Map(); }
@@ -125,6 +125,13 @@ export class Sound {
   charge(pos) { this.tone(300, 1700, 0.85, { type: 'triangle', gain: 0.8, pos }); }
   bolt(pos) { this.tone(1100, 180, 0.25, { type: 'sawtooth', gain: 0.6, pos }); }
   dive(pos) { for (let i = 0; i < 3; i++) this.tone(1250, 1200, 0.07, { gain: 0.6, at: i * 0.11, pos }); }
+  warn() { this.tone(980, 980, 0.07, { gain: 0.16 }); this.tone(1300, 1300, 0.09, { gain: 0.16, at: 0.08 }); }
+  dodge(perfect) { this.burst(0.3, 2600, 0.5); if (perfect) this.tone(700, 1600, 0.25, { type: 'triangle', gain: 0.25 }); }
+  armor(pos) { this.tone(2600, 2100, 0.05, { type: 'triangle', gain: 0.4, pos }); }
+  shield() { this.tone(500, 1200, 0.2, { type: 'sine', gain: 0.3 }); }
+  beam(pos) { this.tone(1500, 70, 0.6, { type: 'sawtooth', gain: 1, pos }); }
+  boss() { [110, 104, 98, 82].forEach((f, i) => this.tone(f, f * 0.97, 0.35, { type: 'sawtooth', gain: 0.25, at: i * 0.32 })); }
+  pick() { this.tone(520, 1040, 0.15, { type: 'triangle', gain: 0.25 }); }
   overheat() { this.tone(500, 90, 0.5, { gain: 0.12 }); }
   emp() { this.tone(60, 1800, 0.18, { type: 'sine', gain: 0.4 }); this.burst(1, 7000, 0.6); }
   ready() { [660, 880, 1320].forEach((f, i) => this.tone(f, f, 0.12, { type: 'triangle', gain: 0.2, at: i * 0.09 })); }

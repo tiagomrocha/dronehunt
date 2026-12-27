@@ -18,6 +18,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #stage::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 110px 35px var(--red)}
 #stage.hurt{animation:shake .35s}
 #stage.hurt::after{animation:vig .7s}
+#stage.dodge{animation:slide .4s ease-out}
+@keyframes slide{30%{transform:translateX(7%) scale(1.16)}}
 @keyframes shake{20%{transform:translate(-9px,6px)}45%{transform:translate(8px,-6px)}70%{transform:translate(-5px,3px)}}
 @keyframes vig{0%{opacity:1}100%{opacity:0}}
 
@@ -38,14 +40,19 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #life{flex:1;max-width:420px}
 #life span{font-size:18px}#life b{font-size:26px}
 #life div{height:12px;background:#10100e9e;border-radius:3px;overflow:hidden}
-#hp{display:block;height:100%;background:var(--yellow);transform-origin:left;transition:transform .2s}
+#hp,#bosshp{display:block;height:100%;background:var(--yellow);transform-origin:left;transition:transform .2s}
+#shield{font-style:normal;margin-left:8px;color:var(--yellow)}
+#boss{position:absolute;top:calc(var(--t) + 142px);left:76px;right:16px;font-size:18px}
+#boss div{height:10px;background:#10100e9e;border-radius:3px;overflow:hidden}#bosshp{background:var(--red)!important}
+#dodge{pointer-events:auto;touch-action:none;min-width:84px;height:84px;padding:0 10px;border-radius:42px;background:#fff;color:var(--ink);font-weight:700;font-size:21px;text-shadow:none}
+[hidden]{display:none!important}
 #life.low #hp{background:var(--red)}#life.low b{color:var(--red)}
 #emp{pointer-events:auto;touch-action:none;margin-left:auto;width:84px;height:84px;border-radius:50%;font-size:24px;font-weight:700;color:var(--ink);text-shadow:none;background:var(--yellow);animation:beat .8s infinite alternate}
 #emp:disabled{color:#fff;animation:none;background:radial-gradient(#25241f 62%,#0000 63%),conic-gradient(var(--yellow) var(--p,0%),#10100e9e 0)}
 @keyframes beat{to{transform:scale(1.09)}}
 
 .screen{position:absolute;inset:0;display:none;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:16px;padding:calc(var(--t) + 24px) 24px calc(var(--b) + 24px)}
-[data-state=menu] #menu,[data-state=starting] #menu,[data-state=paused] #paused,[data-state=over] #over{display:flex}
+[data-state=menu] #menu,[data-state=starting] #menu,[data-state=paused] #paused,[data-state=over] #over,[data-state=choosing] #upgrade{display:flex}
 .screen p{max-width:34em}
 h1{font-size:clamp(84px,min(31vw,20vh),190px);line-height:.78;letter-spacing:-.025em;margin-left:-.03em}
 h2{font-size:64px;line-height:.9}
@@ -53,13 +60,20 @@ h2{font-size:64px;line-height:.9}
 .go:active{transform:translateY(2px)}
 [data-state=starting] #start{opacity:.55}
 .small{font-size:16px}
+#upgrade{background:linear-gradient(#14130f00,#14130fd9 45%);color:#fff}
+#upgrade h2{font-size:40px}
+#cards{display:grid;gap:10px;width:100%;max-width:560px}
+.card{display:grid;grid-template-columns:1fr auto;gap:0 12px;text-align:left;padding:14px 16px;min-height:76px;border-radius:4px;background:var(--yellow);color:var(--ink)}
+.card strong{font-size:27px;line-height:1.1}.card span{grid-row:2;grid-column:1/-1}.card small{font-size:16px;align-self:center}
+.card:active{background:#fff}
+.alt{min-height:48px;padding:0 18px;border:2px solid var(--ink);background:none;border-radius:4px;font-weight:700}
 #best{font-weight:700}
 #paused,#over{background:#ffc414eb}
 #final{font-size:clamp(90px,30vw,170px);font-weight:700;line-height:.8;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 #over dl{display:flex;gap:28px;margin:6px 0}
 #over dt{font-size:17px}#over dd{margin:0;font-size:36px;font-weight:700;line-height:1}
 @media(orientation:landscape) and (max-height:500px){
-  h1{font-size:76px}.screen{gap:10px}#banner{top:12%}#final{font-size:76px}h2{font-size:44px}
+  h1{font-size:76px}.screen{gap:10px}#banner{top:12%}#boss{top:12px;left:30%;right:30%}#cards{grid-auto-flow:column;grid-auto-columns:1fr;max-width:none}#final{font-size:76px}h2{font-size:44px}
   .screen{padding-left:max(24px,env(safe-area-inset-left))}
 }
-@media(prefers-reduced-motion:reduce){#stage.hurt,#emp{animation:none}}
+@media(prefers-reduced-motion:reduce){#stage.hurt,#stage.dodge,#emp{animation:none}}

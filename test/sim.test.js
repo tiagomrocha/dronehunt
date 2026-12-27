@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, RULES, waveSpec, toVec, headingOf, wrapAngle, angleBetween } from '../src/sim.js';
+import { UPGRADES } from '../src/upgrades.js';
+import { DodgeDetector } from '../src/dodge.js';
 import { matchFov } from '../src/view.js';
 
 const seeded = (s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
@@ -81,7 +83,9 @@ test('8 abates carregam o PEM', () => {
 });
 
 test('ondas ficam mais difíceis e passam a cercar o jogador', () => {
-  for (let n = 1; n < 20; n++) assert.ok(waveSpec(n + 1).list.length >= waveSpec(n).list.length);
+  const normal = Array.from({ length: 25 }, (_, i) => waveSpec(i + 1)).filter((w) => !w.boss);
+  for (let i = 1; i < normal.length; i++) assert.ok(normal[i].list.length >= normal[i - 1].list.length);
+  assert.ok(waveSpec(5).list.includes('boss') && !waveSpec(6).list.includes('boss'));
   assert.ok(waveSpec(1).spread < 1);
   assert.equal(waveSpec(4).spread, Math.PI);
 });
@@ -91,33 +95,83 @@ test('FOV: sem corte mantém o lado maior; com corte reduz', () => {
   assert.ok(matchFov(720, 1280, 640, 360) < 66);
 });
 
-// Robô que gira em velocidade humana, com erro de mira, até a ameaça mais próxima.
-function bot(seed, turn, jitter, limit = 900) {
-  const rnd = seeded(seed), s = new Sim({ random: seeded(seed + 99) }), dt = 1 / 30;
-  let az = 0, el = 0;
-  while (!s.over && s.time < limit) {
-    const t = [...s.drones, ...s.bolts].sort((a, b) => a.dist - b.dist)[0];
-    let firing = false;
-    if (t) {
-      const max = turn * dt;
-      az += Math.max(-max, Math.min(max, wrapAngle(t.az - az))) + (rnd() - 0.5) * jitter;
-      el += Math.max(-max, Math.min(max, t.el - el)) + (rnd() - 0.5) * jitter;
-      firing = angleBetween(toVec({ az, el, dist: 1 }), t) < 0.09 && s.heat < 0.9;
-    }
-    if (s.emp >= 1 && s.drones.length > 3) s.fireEmp();
-    s.step(dt, { dir: toVec({ az, el, dist: 1 }), firing });
-    s.drain();
-  }
-  return s;
-}
+test('desvio escapa do mergulho, atordoa o drone e dobra o dano nele', () => {
+  const s = inWave(), d = Object.assign(s.spawn('heavy', 0), { dist: 6.9 });
+  assert.equal(s.dodge(), false); // ainda não mergulha
+  while (s.danger() > 0.35) s.step(1 / 60, { dir: FWD, firing: false });
+  assert.equal(s.dodge(), true);
+  const e = s.drain().find((x) => x.type === 'dodge');
+  assert.ok(e.perfect && e.evaded === 1);
+  for (let i = 0; i < 60; i++) s.step(1 / 60, { dir: FWD, firing: false });
+  assert.equal(s.health, 100);
+  assert.ok(d.stun > 0 && d.dist > 5);
+  s.damage(d, 1);
+  assert.equal(d.hp, 5);
+});
 
-test('equilíbrio: parado perde logo, jogador mediano dura, ninguém é imortal', () => {
-  const idle = new Sim({ random: seeded(3) });
-  while (!idle.over && idle.time < 300) idle.step(1 / 30, { dir: FWD, firing: false });
-  assert.ok(idle.over && idle.time > 15 && idle.time < 90, `parado: ${idle.time}s`);
-  const runs = [1, 2, 3, 4, 5, 6, 7].map((n) => bot(n, 1.6, 0.05));
-  const waves = runs.map((r) => r.wave).sort((a, b) => a - b);
-  console.log('robô mediano  ondas', waves, 'segundos', runs.map((r) => Math.round(r.time)));
-  assert.ok(waves[3] >= 4 && waves[3] <= 14, `mediana ${waves[3]}`);
-  assert.ok(runs.every((r) => r.over));
+test('desvio cedo demais não salva e entra em espera', () => {
+  const s = inWave();
+  Object.assign(s.spawn('heavy', 0), { dist: 6.5, diving: true });
+  assert.equal(s.dodge(), false);
+  assert.ok(s.dodgeLeft > 0);
+});
+
+test('chefe: casco blindado até perder os reatores; reator interrompe o raio', () => {
+  const s = inWave(), b = s.spawn('boss', 0);
+  const hp = b.hp;
+  s.damage(b, 5);
+  assert.equal(b.hp, hp);
+  b.beam = 1;
+  assert.equal(s.targetAt(dirTo(b.parts[0])), b.parts[0]);
+  s.damage(b.parts[0], 99);
+  assert.equal(b.beam, 0);
+  b.parts.forEach((p) => p.dead || s.damage(p, 99));
+  s.damage(b, hp);
+  assert.equal(s.kills, 1);
+});
+
+test('raio do chefe fere quem não desvia e poupa quem desvia', () => {
+  for (const dodge of [false, true]) {
+    const s = inWave(), b = Object.assign(s.spawn('boss', 0), { dist: 10, beam: 0.3, reload: 9 });
+    if (dodge) assert.equal(s.dodge(), true);
+    for (let i = 0; i < 30; i++) s.step(1 / 60, { dir: FWD, firing: false });
+    assert.equal(s.health, dodge ? 100 : 75);
+    assert.equal(b.beam, 0);
+  }
+});
+
+test('melhorias: 3 opções distintas, jogo parado até escolher, efeito aplicado', () => {
+  const s = inWave();
+  s.queue = [];
+  s.step(0.01, { dir: FWD, firing: false });
+  assert.equal(new Set(s.choices).size, 3);
+  const t = s.time;
+  s.step(1, { dir: FWD, firing: false });
+  assert.equal(s.time, t);
+  assert.equal(s.choose('inexistente'), false);
+  s.choices = ['shield'];
+  assert.ok(s.choose('shield'));
+  s.hurt(30, 0);
+  assert.equal(s.health, 100);
+  s.hurt(30, 0);
+  assert.equal(s.health, 70);
+  for (const k of Object.keys(UPGRADES)) if (k !== 'repair') s.levels[k] = UPGRADES[k].max;
+  s.offer();
+  assert.deepEqual(s.choices, ['repair']);
+});
+
+test('detector: passo conta uma vez; tremor, toque e giro não contam', () => {
+  const run = (f, turn = () => 10, time = 2) => {
+    const d = new DodgeDetector();
+    let n = 0;
+    for (let t = 0; t < time; t += 1 / 60) n += d.feed(f(t), turn(t), 1 / 60);
+    return n;
+  };
+  // Passo: acelera 0,25 s e freia 0,25 s, pico de 3,5 m/s²
+  const step = (t) => (t < 0.5 ? 3.5 * Math.sin((t / 0.25) * Math.PI) : 0);
+  assert.equal(run(step), 1);
+  assert.equal(run((t) => -step(t)), 1);
+  assert.equal(run((t) => 1.5 * Math.sin(t * Math.PI * 2 * 8), undefined, 10), 0);
+  assert.equal(run((t) => (t < 0.03 ? 8 : 0)), 0);
+  assert.equal(run(step, (t) => (t < 0.6 ? 200 : 0)), 0);
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DodgeDetector } from './dodge.js';
 
 /** Câmera traseira. Lança erro se for negada ou não existir. */
 export async function startCamera(video) {
@@ -13,14 +14,39 @@ export async function startCamera(video) {
 
 /** No iOS precisa ser chamado direto do toque do usuário. */
 export async function askMotionPermission() {
-  const D = window.DeviceOrientationEvent;
-  if (!D) return false;
-  if (typeof D.requestPermission !== 'function') return true;
-  try { return (await D.requestPermission()) === 'granted'; } catch { return false; }
+  // Os dois pedidos saem juntos: depois de um await o toque já não vale mais.
+  const ask = [window.DeviceOrientationEvent, window.DeviceMotionEvent].map((D) => D?.requestPermission?.());
+  await Promise.allSettled(ask);
 }
 
 const Z = new THREE.Vector3(0, 0, 1);
 const BACK = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2); // câmera sai pelas costas do aparelho
+
+/** Chama onDodge quando o jogador dá um passo ou se inclina para o lado. */
+export class BodyDodge {
+  constructor(onDodge) {
+    this.available = false;
+    this.onDodge = onDodge;
+    this.detector = new DodgeDetector();
+  }
+
+  listen() {
+    if (this.listening) return;
+    this.listening = true;
+    let last = 0;
+    window.addEventListener('devicemotion', (e) => {
+      const a = e.acceleration, r = e.rotationRate;
+      if (a?.x == null || a.y == null) return;
+      this.available = true;
+      const dt = Math.min(0.05, Math.max(0, (e.timeStamp - last) / 1000));
+      last = e.timeStamp;
+      const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI) / 180;
+      const lateral = a.x * Math.cos(angle) + a.y * Math.sin(angle);
+      const turn = Math.hypot(r?.alpha || 0, r?.beta || 0, r?.gamma || 0);
+      if (this.detector.feed(lateral, turn, dt)) this.onDodge();
+    });
+  }
+}
 
 /** Orientação da vista: giroscópio quando existe, arrastar caso contrário. */
 export class Look {

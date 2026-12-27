@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { toVec, wrapAngle, headingOf } from './sim.js';
+import { UPGRADES } from './upgrades.js';
+import { toVec, TYPES, wrapAngle, headingOf } from './sim.js';
 
 const YELLOW = '#ffc414', RED = '#ff3b2a', WHITE = '#fff';
 const $ = (id) => document.getElementById(id);
@@ -24,7 +25,10 @@ export class Hud {
     Object.assign(this, { w, h, safeTop });
   }
 
-  reset() { this.popups = []; this.hurts = []; this.shown = {}; }
+  /** Aviso curto acima da mira. */
+  say(text, color = YELLOW) { this.call = { text, color, age: 0 }; }
+
+  reset() { this.call = null; this.popups = []; this.hurts = []; this.shown = {}; }
 
   set(key, value, apply) {
     if (this.shown[key] === value) return;
@@ -53,10 +57,31 @@ export class Hud {
       $('hpn').textContent = s;
       $('life').classList.toggle('low', s <= 30);
     });
+    this.set('shield', sim.shield, (s) => { $('shield').textContent = s ? `Escudo ${s}` : ''; });
+    const boss = sim.drones.find((d) => d.parts);
+    this.set('boss', boss ? Math.ceil((boss.parts.reduce((n, p) => n + Math.max(0, p.hp), Math.max(0, boss.hp)) / boss.maxHp) * 100) : -1, (s) => {
+      $('boss').hidden = s < 0;
+      $('bosshp').style.transform = `scaleX(${Math.max(0, s) / 100})`;
+    });
+    this.set('open', !!boss?.parts.every((p) => p.dead), (open) => { $('bosstip').textContent = open ? 'Blindagem rompida: atire no centro' : 'Destrua os reatores'; });
     this.set('emp', Math.floor(sim.emp * 100), (s) => {
       $('emp').style.setProperty('--p', `${s}%`);
       $('emp').disabled = s < 100;
     });
+  }
+
+  /** Mostra as melhorias; onPick recebe a chave escolhida. */
+  offer(sim, onPick) {
+    $('cards').replaceChildren(...sim.choices.map((key) => {
+      const u = UPGRADES[key], level = sim.levels[key] || 0, b = document.createElement('button');
+      b.className = 'card';
+      const [name, text, lv] = ['strong', 'span', 'small'].map((n) => b.appendChild(document.createElement(n)));
+      name.textContent = u.name;
+      text.textContent = u.text;
+      lv.textContent = u.max === Infinity ? 'Uso imediato' : `Nível ${level + 1} de ${u.max}`;
+      b.addEventListener('click', () => onPick(key));
+      return b;
+    }));
   }
 
   draw(sim, camera, dt) {
@@ -77,8 +102,20 @@ export class Hud {
     g.lineWidth = 2;
     g.font = '700 14px "Barlow Condensed", sans-serif';
     g.textAlign = 'center';
+    const parts = sim.drones.flatMap((d) => d.parts?.filter((p) => !p.dead) || []);
+    for (const p of parts) {
+      const s = project(toVec(p));
+      if (!s.on) continue;
+      g.strokeStyle = p === target ? WHITE : YELLOW;
+      g.lineWidth = p === target ? 4 : 2;
+      g.beginPath();
+      g.arc(s.x, s.y, Math.max(12, (p.radius * 1.2 * px) / p.dist), 0, 7);
+      g.stroke();
+    }
+    g.lineWidth = 2;
     for (const d of [...sim.drones, ...sim.bolts]) {
-      const p = project(toVec(d)), hot = d.diving || !d.type;
+      const p = project(toVec(d)), hot = d.diving || d.beam > 0 || !d.type;
+      if (d.parts?.some((q) => !q.dead) && p.on) continue; // só os reatores são alvo
       if (p.on) {
         const s = Math.max(15, (d.radius * 1.35 * px) / d.dist);
         if (s > w * 0.6) continue;
@@ -91,11 +128,12 @@ export class Hud {
         }
         g.stroke();
         if (d.type) this.text(`${Math.round(d.dist)} m`, p.x, p.y + s + 16, hot ? RED : WHITE);
+        if (d.stun > 0) this.text('Tonto: dano x2', p.x, p.y - s - 14, YELLOW, 18);
         if (d.type === 'heavy') {
           g.fillStyle = 'rgba(0,0,0,.5)';
           g.fillRect(p.x - s, p.y - s - 9, s * 2, 4);
           g.fillStyle = YELLOW;
-          g.fillRect(p.x - s, p.y - s - 9, s * 2 * Math.max(0, d.hp / 7), 4);
+          g.fillRect(p.x - s, p.y - s - 9, s * 2 * Math.max(0, d.hp / TYPES.heavy.hp), 4);
         }
       } else {
         const r = Math.min(w, h) * 0.36, near = Math.max(0, 1 - d.dist / 24);
@@ -137,6 +175,19 @@ export class Hud {
     }
     g.shadowBlur = 0;
     if (sim.overheated) this.text('Superaqueceu', cx, cy + 68, RED, 18);
+
+    // Aviso de desvio e resposta
+    if (sim.danger() <= sim.stats().dodgeWindow && sim.dodgeLeft === 0) {
+      this.text('DESVIE', cx, cy - 96, RED, 46);
+      if (this.hint) this.text(this.hint, cx, cy - 68, WHITE, 24);
+    }
+    else if (this.call) {
+      this.call.age += dt;
+      g.globalAlpha = Math.max(0, 1 - this.call.age / 1.1);
+      this.text(this.call.text, cx, cy - 72, this.call.color, 32);
+      g.globalAlpha = 1;
+      if (this.call.age > 1.1) this.call = null;
+    }
 
     // Pontos
     for (const p of this.popups) {
@@ -193,7 +244,7 @@ export class Hud {
       const rel = wrapAngle(d.az - heading), q = Math.min(1, d.dist / 25) * (R - 4);
       g.fillStyle = d.diving || !d.type ? RED : YELLOW;
       g.beginPath();
-      g.arc(x + Math.sin(rel) * q, y - Math.cos(rel) * q, d.type === 'heavy' ? 5 : d.type ? 3.5 : 2, 0, 7);
+      g.arc(x + Math.sin(rel) * q, y - Math.cos(rel) * q, d.type === 'boss' ? 7 : d.type === 'heavy' ? 5 : d.type ? 3.5 : 2, 0, 7);
       g.fill();
     }
   }

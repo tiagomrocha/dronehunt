@@ -1,25 +1,37 @@
 import * as THREE from 'three';
 import { Sim, toVec } from './sim.js';
+import { UPGRADES } from './upgrades.js';
 import { matchFov } from './view.js';
 import { World } from './world.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
-import { Look, startCamera, askMotionPermission } from './sensors.js';
+import { Look, BodyDodge, startCamera, askMotionPermission } from './sensors.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam'), stage = $('stage');
 const world = new World($('scene')), hud = new Hud($('overlay')), sound = new Sound(), look = new Look(stage);
 const sim = new Sim();
 
-let state = 'menu'; // menu | starting | playing | paused | over
+let state = 'menu'; // menu | starting | playing | choosing | paused | over
 const firing = new Set();
 let last = performance.now(), clock = 0, overAt = 0;
 
 const vibrate = (p) => navigator.vibrate?.(p); // o iPhone não suporta; é ignorado
 const store = {
   get best() { try { return Number(localStorage.getItem('dronehunt.best')) || 0; } catch { return 0; } },
+  get button() { try { return localStorage.getItem('dronehunt.dodge') === 'button'; } catch { return false; } },
+  set button(on) { try { localStorage.setItem('dronehunt.dodge', on ? 'button' : 'body'); } catch { /* modo privado */ } },
   set best(n) { try { localStorage.setItem('dronehunt.best', n); } catch { /* modo privado */ } },
 };
+
+// O botão aparece se o jogador preferir ou se o aparelho não mede movimento.
+let useButton = store.button, shownAt = 0, taught = 0;
+const tryDodge = () => { if (state === 'playing') sim.dodge(); };
+const body = new BodyDodge(() => { if (!useButton) tryDodge(); });
+function showDodgeMode() {
+  $('dodge').hidden = !useButton && body.available;
+  $('mode').textContent = useButton ? 'Desviar: com botão' : 'Desviar: com o corpo';
+}
 
 function setState(s) {
   state = s;
@@ -50,6 +62,7 @@ async function start() {
   const notes = [];
   // O iOS só mostra o pedido de movimento se ele vier primeiro, ainda no toque.
   await askMotionPermission();
+  body.listen();
   look.listen(); // se foi negado, os eventos não chegam e vale o modo de arrastar
   if (!video.srcObject) {
     try {
@@ -64,6 +77,7 @@ async function start() {
     try { await document.documentElement.requestFullscreen?.(); } catch { /* opcional */ }
   }
   if (!look.gyro) await new Promise((r) => setTimeout(r, 700));
+  showDodgeMode();
   if (!look.gyro) notes.push('Sem giroscópio: arraste para olhar em volta.');
   keepAwake();
   $('note').textContent = notes.join(' ');
@@ -104,23 +118,57 @@ function gameOver() {
   if (record) store.best = sim.score;
   $('final').textContent = sim.score.toLocaleString('pt-BR');
   $('record').textContent = record ? 'Novo recorde' : `Recorde: ${best.toLocaleString('pt-BR')}`;
+  $('build').textContent = Object.entries(sim.levels).map(([k, n]) => `${UPGRADES[k].name}${n > 1 ? ` x${n}` : ''}`).join(', ');
   $('s-wave').textContent = sim.wave;
   $('s-kills').textContent = sim.kills;
   $('s-acc').textContent = `${sim.shots ? Math.round((sim.hits / sim.shots) * 100) : 0}%`;
 }
 
 const handlers = {
-  incoming: (e) => hud.banner(`Onda ${e.wave}`, e.wave === 1 ? 'Mire neles e segure o dedo na tela' : 'Prepare-se'),
+  incoming: (e) => {
+    if (e.boss) sound.boss();
+    hud.banner(e.boss ? 'Chefe' : `Onda ${e.wave}`, e.boss ? 'Destrua os quatro reatores' : e.wave === 1 ? 'Mire neles e segure o dedo na tela' : 'Prepare-se');
+  },
   wave: () => sound.wave(),
   charge: (e) => sound.charge(toVec(e.drone)),
-  dive: (e) => { sound.dive(toVec(e.drone)); vibrate(40); },
+  dive: (e) => sound.dive(toVec(e.drone)),
+  warn: () => {
+    // Ensina o gesto nos primeiros avisos; a faixa da onda sai da frente.
+    $('banner').classList.remove('show');
+    hud.hint = taught++ < 4 ? ($('dodge').hidden ? 'Dê um passo para o lado' : 'Toque em Desviar') : '';
+    sound.warn();
+    vibrate(60);
+  },
+  dodge: (e) => {
+    if (!e.evaded) { hud.say('Cedo demais', '#fff'); return; }
+    hud.say(e.perfect ? `Desvio perfeito +${e.points}` : `Desviou +${e.points}`);
+    sound.dodge(e.perfect);
+    vibrate(30);
+    stage.classList.remove('dodge');
+    void stage.offsetWidth;
+    stage.classList.add('dodge');
+  },
+  beam: (e) => { world.beam(e.drone, e.missed); sound.beam(toVec(e.drone)); },
+  armor: (e) => { sound.armor(toVec(e.drone)); hud.say('Blindado', '#fff'); },
+  partDown: (e) => {
+    world.explode(e.part, 1);
+    sound.boom(toVec(e.part), e.last);
+    hud.popup(e.part, `+${e.points}`);
+    if (e.last) hud.banner('Blindagem rompida', 'Atire no centro');
+  },
+  blocked: () => { sound.shield(); hud.say('Escudo bloqueou'); vibrate(40); },
+  choose: () => {
+    hud.offer(sim, pick);
+    setState('choosing');
+    shownAt = clock;
+  },
   bolt: (e) => sound.bolt(toVec(e.bolt)),
   shot: (e) => { sound.shot(); world.tracer(e.dist); hud.kick = 1; },
   hit: (e) => sound.hit(toVec(e.drone)),
   boltDown: (e) => { sound.hit(toVec(e.bolt)); world.explode(e.bolt, 0.4); },
   kill: (e) => {
-    const heavy = e.drone.type === 'heavy';
-    world.explode(e.drone, heavy ? 2 : 1);
+    const boss = e.drone.type === 'boss', heavy = boss || e.drone.type === 'heavy';
+    world.explode(e.drone, boss ? 4 : heavy ? 2 : 1);
     sound.boom(toVec(e.drone), heavy);
     hud.popup(e.drone, `+${e.points}`);
     vibrate(25);
@@ -140,6 +188,15 @@ const handlers = {
   over: gameOver,
 };
 
+function pick(key) {
+  // Evita escolher sem querer com o dedo que estava atirando.
+  if (state !== 'choosing' || clock - shownAt < 0.5) return;
+  setState('playing');
+  sound.unlock();
+  sound.pick();
+  sim.choose(key);
+}
+
 const dir = new THREE.Vector3(), up = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -147,7 +204,7 @@ function frame(now) {
   last = now;
   if (state === 'paused') return;
   clock += dt;
-  if (state === 'playing' || state === 'over') look.apply(world.camera, dt);
+  if (state !== 'menu' && state !== 'starting') look.apply(world.camera, dt);
   world.camera.getWorldDirection(dir);
   if (state === 'playing') sim.step(dt, { dir, firing: firing.size > 0 });
   for (const e of sim.drain()) if (state === 'playing') handlers[e.type]?.(e);
@@ -157,7 +214,7 @@ function frame(now) {
     hud.update(sim);
     hud.draw(sim, world.camera, dt);
   }
-  sound.syncBuzz(state === 'playing' ? sim.drones.map((d) => ({ ...d, pos: toVec(d) })) : []);
+  sound.syncBuzz(state === 'playing' ? [...sim.drones].sort((p, q) => p.dist - q.dist).slice(0, 8).map((d) => ({ ...d, pos: toVec(d) })) : []);
   if (state !== 'menu') world.sync(sim, state === 'playing' ? dt : 0);
   world.render(dt, clock);
 }
@@ -183,10 +240,13 @@ addEventListener('keydown', (e) => {
   if (state !== 'playing') return;
   if (e.code === 'Space') { firing.add('key'); e.preventDefault(); }
   if (e.code === 'KeyE') sim.fireEmp();
+  if (e.code === 'KeyA' || e.code === 'KeyD') tryDodge();
   if (e.code === 'Escape') pause();
 });
 addEventListener('keyup', (e) => { if (e.code === 'Space') firing.delete('key'); });
 $('emp').addEventListener('pointerdown', (e) => { e.stopPropagation(); if (state === 'playing') sim.fireEmp(); });
+$('dodge').addEventListener('pointerdown', (e) => { e.stopPropagation(); tryDodge(); });
+$('mode').addEventListener('click', () => { useButton = store.button = !useButton; showDodgeMode(); });
 $('start').addEventListener('click', start);
 // Quem estava atirando ao morrer não deve reiniciar sem querer.
 $('again').addEventListener('click', () => { if (clock - overAt > 0.6) { sound.unlock(); keepAwake(); play(); } });

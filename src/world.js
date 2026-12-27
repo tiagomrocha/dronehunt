@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { toVec } from './sim.js';
+import { toVec, BOSS_PARTS } from './sim.js';
 
 const YELLOW = 0xffc414, RED = 0xff2a1a;
 
+const SCALE = { kamikaze: 1, gunner: 1, heavy: 1.45, boss: 3 };
 const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.35, ...o });
 const geo = {
   box: new THREE.BoxGeometry(1, 1, 1),
@@ -27,8 +28,8 @@ function part(parent, geometry, material, pos, scale, rot) {
 export function buildDrone(type) {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
-  const heavy = type === 'heavy', gunner = type === 'gunner';
-  const shell = mat(heavy ? 0x3a3f3c : gunner ? 0xd9d6cc : 0x1d1f21);
+  const boss = type === 'boss', heavy = type === 'heavy' || boss, gunner = type === 'gunner';
+  const shell = mat(boss ? 0x7d1510 : heavy ? 0x3a3f3c : gunner ? 0xd9d6cc : 0x1d1f21);
   const dark = mat(0x111214, { roughness: 0.6 });
   const accent = mat(YELLOW, { roughness: 0.5, metalness: 0.1 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: RED });
@@ -72,13 +73,22 @@ export function buildDrone(type) {
     part(body, geo.box, shell, [0, -0.16, 0], [0.46, 0.2, 0.46]);
     part(body, geo.box, accent, [0, -0.16, 0.235], [0.3, 0.045, 0.01]);
     for (const s of [-1, 1]) part(body, geo.box, shell, [s * 0.26, 0.02, 0.06], [0.05, 0.24, 0.5], [0, 0, s * -0.25]);
-    root.scale.setScalar(1.45);
   }
+  root.scale.setScalar(SCALE[type]);
+  // Reatores do chefe: posições em metros, desfeita a escala do modelo.
+  const cores = !boss ? [] : BOSS_PARTS.map(({ x, y }) => {
+    const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: YELLOW });
+    g.position.set(x / SCALE.boss, y / SCALE.boss, 0.12);
+    part(g, geo.cyl, dark, [0, 0, 0], [0.15, 0.16, 0.15], [Math.PI / 2, 0, 0]);
+    const core = part(g, geo.sphere, m, [0, 0, 0.08], [0.1, 0.1, 0.07]);
+    body.add(g);
+    return { core, material: m };
+  });
 
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: RED, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   glow.position.set(0, -0.02, 0.42);
   body.add(glow);
-  root.userData = { body, rotors, eye, glow, own: [shell, dark, accent, eyeMat, blur, glow.material], shell };
+  root.userData = { body, rotors, eye, glow, cores, own: [...cores.map((c) => c.material), shell, dark, accent, eyeMat, blur, glow.material], shell };
   return root;
 }
 
@@ -148,7 +158,7 @@ export class World {
     this.heroes = [];
     if (!on) return;
     // x e y em fração da meia-tela, para enquadrar igual em qualquer proporção.
-    for (const [type, x, y, z] of [['heavy', 0.12, 0.36, 4.2], ['kamikaze', -0.62, 0.72, 7], ['gunner', 0.68, 0.76, 9], ['kamikaze', -0.35, 0.86, 15]]) {
+    for (const [type, x, y, z] of [['heavy', 0.12, 0.52, 4.6], ['kamikaze', -0.62, 0.72, 7], ['gunner', 0.68, 0.76, 9], ['kamikaze', -0.35, 0.86, 15]]) {
       const h = buildDrone(type);
       h.userData.spot = [x, y, z];
       this.heroes.push(h);
@@ -180,9 +190,16 @@ export class World {
       o.position.set(p.x, p.y, p.z);
       o.lookAt(0, 0, 0);
       const enter = Math.min(1, d.age * 2);
-      o.scale.setScalar((d.type === 'heavy' ? 1.45 : 1) * (0.2 + 0.8 * enter));
-      const angry = d.diving ? 0.9 + Math.sin(t * 40) * 0.3 : d.charge ? 0.5 + (0.9 - d.charge) * 1.6 : 0.35;
-      this.animate(o, t, dt, { glow: angry, tilt: d.diving ? 0.55 : 0.18, roll: Math.sin(d.age * d.freq + d.phase) * 0.35 });
+      o.scale.setScalar(SCALE[d.type] * (0.2 + 0.8 * enter));
+      const boss = d.type === 'boss';
+      const angry = d.beam > 0 ? 0.6 + (1.6 - d.beam) * 1.1 : d.diving ? 0.9 + Math.sin(t * 40) * 0.3 : d.charge ? 0.5 + (0.9 - d.charge) * 1.6 : 0.35;
+      this.animate(o, t, dt, { glow: angry, tilt: boss ? 0 : d.diving ? 0.55 : 0.18, roll: boss ? 0 : Math.sin(d.age * d.freq + d.phase) * 0.35 });
+      if (d.stun > 0) o.userData.body.rotation.z = Math.sin(d.stun * 9) * 0.8; // tonto
+      d.parts?.forEach((q, i) => {
+        const { core, material } = o.userData.cores[i];
+        material.color.set(q.dead ? 0x1a1512 : q.flash > 0.2 ? 0xffffff : YELLOW);
+        core.scale.setScalar(q.dead ? 0.06 : 0.1 + Math.sin(t * 9 + i) * 0.012);
+      });
       o.userData.shell.emissive.setRGB(d.flash, d.flash * 0.7, d.flash * 0.4);
     }
     for (const b of sim.bolts) {
@@ -259,6 +276,17 @@ export class World {
       g.add(beam);
     }
     this.addFx(g, 0.08, (k) => { m.opacity = 1 - k; }, this.camera);
+  }
+
+  /** Raio do chefe; quando erra, passa ao lado do jogador. */
+  beam(boss, missed) {
+    const p = toVec(boss), from = new THREE.Vector3(p.x, p.y, p.z);
+    const to = new THREE.Vector3(missed ? 1.3 : 0.12, -0.25, 0.5).applyQuaternion(this.camera.quaternion);
+    const m = new THREE.MeshBasicMaterial({ color: 0xff5a3c, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const b = new THREE.Mesh(geo.box, m);
+    b.position.lerpVectors(from, to, 0.5);
+    b.lookAt(to);
+    this.addFx(b, 0.45, (k) => { const w = 0.28 * (1 - k); b.scale.set(w, w, from.distanceTo(to)); m.opacity = 1 - k * 0.5; });
   }
 
   pulse() {
