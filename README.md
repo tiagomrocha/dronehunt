@@ -40,6 +40,7 @@ No GitHub Pages: Settings → Pages → Deploy from a branch → escolha a branc
 | `src/upgrades.js` | lista de melhorias |
 | `src/dodge.js` | reconhece o passo lateral; sensibilidade em `DODGE.speed` |
 | `src/world.js` | cena Three.js, modelos dos drones, efeitos |
+| `src/toys.js` | drones de lata (Kamikaze e Atirador): modelo, pintura e peças da explosão |
 | `src/sensors.js` | câmera, giroscópio, modo de arrastar |
 | `src/hud.js` | mira, radar, setas, placar |
 | `src/audio.js` | som sintetizado e espacial |

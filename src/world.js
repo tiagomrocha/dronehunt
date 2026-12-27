@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { toVec, BOSS_PARTS } from './sim.js';
+import { buildToy, isToy, toyDebris } from './toys.js';
 
 const YELLOW = 0xffc414, RED = 0xff2a1a;
 
@@ -26,6 +27,7 @@ function part(parent, geometry, material, pos, scale, rot) {
 
 /** Drone procedural; a frente aponta para +Z (Object3D.lookAt aponta +Z ao alvo). */
 export function buildDrone(type) {
+  if (isToy(type)) return buildToy(type, glowTexture());
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   const boss = type === 'boss', heavy = type === 'heavy' || boss, gunner = type === 'gunner';
@@ -134,6 +136,7 @@ export class World {
     const lamp = (color, pos, scale) => part(s, geo.box, new THREE.MeshBasicMaterial({ color }), pos, scale);
     lamp(0xffffff, [0, 9, 0], [12, 0.5, 12]);
     lamp(0xd8e4ee, [-10, 3, 0], [0.5, 5, 9]);
+    lamp(0xfff0d0, [7, 5, 8], [3, 3, 0.4]);
     lamp(0x2c2722, [0, -9, 0], [20, 0.5, 20]);
     const p = new THREE.PMREMGenerator(this.renderer);
     const tex = p.fromScene(s, 0.03).texture;
@@ -158,7 +161,7 @@ export class World {
     this.heroes = [];
     if (!on) return;
     // x e y em fração da meia-tela, para enquadrar igual em qualquer proporção.
-    for (const [type, x, y, z] of [['heavy', 0.12, 0.52, 4.6], ['kamikaze', -0.62, 0.72, 7], ['gunner', 0.68, 0.76, 9], ['kamikaze', -0.35, 0.86, 15]]) {
+    for (const [type, x, y, z] of [['kamikaze', 0.1, 0.5, 2.7], ['gunner', 0.62, 0.84, 6.5], ['kamikaze', -0.66, 0.86, 9]]) {
       const h = buildDrone(type);
       h.userData.spot = [x, y, z];
       this.heroes.push(h);
@@ -168,6 +171,7 @@ export class World {
 
   animate(o, t, dt, { glow = 0.35, tilt = 0, roll = 0 } = {}) {
     const u = o.userData;
+    if (u.toy) { tilt *= 0.25; u.key.rotation.y += dt * 5; } // o rosto fica virado para o jogador
     u.rotors.forEach((r, i) => { r.rotation.y += dt * (i % 2 ? 41 : -41); });
     u.body.rotation.x += (tilt - u.body.rotation.x) * Math.min(1, dt * 6);
     u.body.rotation.z += (roll - u.body.rotation.z) * Math.min(1, dt * 6);
@@ -245,6 +249,21 @@ export class World {
     const smoke = new THREE.Sprite(smokeMat);
     smoke.position.copy(at);
     this.addFx(smoke, 1.1, (k) => { smoke.scale.setScalar((0.8 + k * 3) * big); smoke.position.y = at.y + k * 0.7; smokeMat.opacity = 0.6 * (1 - k); });
+    if (isToy(target.type)) {
+      const toy = toyDebris(target.type);
+      toy.position.copy(at);
+      this.addFx(toy, 1.7, (k, dt) => {
+        for (const m of toy.children) {
+          const { v, w, drag } = m.userData;
+          if (drag) v.multiplyScalar(Math.exp(-drag * dt));
+          v.y -= (drag ? 2.2 : 9.8) * dt;
+          m.position.addScaledVector(v, dt);
+          m.rotation.x += dt * w;
+          m.rotation.y += dt * w * 0.7;
+        }
+      });
+      return;
+    }
     const g = new THREE.Group(), chips = mat(0x1d1f21), hot = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
     for (let i = 0; i < 12 * big; i++) {
       const m = new THREE.Mesh(geo.chip, i % 3 ? chips : hot);
@@ -307,7 +326,9 @@ export class World {
       if (f.age < f.life) f.update(f.age / f.life, dt);
       else {
         f.parent.remove(f.object);
-        f.object.traverse((o) => o.material?.dispose());
+        // Peças de brinquedo usam materiais compartilhados: descarta só os próprios.
+        if (f.object.userData.own) dispose(f.object);
+        else f.object.traverse((o) => o.material?.dispose());
       }
     }
     this.fx = this.fx.filter((f) => f.age < f.life);
