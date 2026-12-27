@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Dronehunt</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="description" content="Jogo de realidade aumentada no navegador: drones caçam você pela câmera do celular.">
+<meta name="theme-color" content="#ffc414">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body data-state="menu">
+<div id="safe"></div>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="scene"></canvas>
+  <canvas id="overlay"></canvas>
+</div>
+
+<section id="hud">
+  <div id="top">
+    <div id="score">0</div>
+    <div><span id="wave">Onda 1</span> <b id="combo"></b></div>
+    <button id="pause" aria-label="Pausar"><i></i><i></i></button>
+  </div>
+  <div id="banner" role="status"><strong></strong><span></span></div>
+  <p id="note" role="status"></p>
+  <div id="bottom">
+    <div id="life"><span>Vida <b id="hpn">100</b></span><div><i id="hp"></i></div></div>
+    <button id="emp" disabled aria-label="Pulso eletromagnético">PEM</button>
+  </div>
+</section>
+
+<main id="menu" class="screen">
+  <h1>Drone<br>hunt</h1>
+  <p>Eles vêm de todos os lados. Gire o corpo, mire com o celular e derrube cada um antes que acerte você.</p>
+  <button id="start" class="go"><span>Jogar</span></button>
+  <p class="small">Vamos pedir câmera e movimento. A imagem não sai do seu aparelho. Jogue parado, em um espaço livre e longe de escadas e trânsito. <span id="best"></span></p>
+</main>
+
+<section id="paused" class="screen">
+  <h2>Pausado</h2>
+  <button id="resume" class="go">Continuar</button>
+</section>
+
+<section id="over" class="screen">
+  <h2>Abatido</h2>
+  <div id="final">0</div>
+  <p id="record"></p>
+  <dl><div><dt>Onda</dt><dd id="s-wave"></dd></div><div><dt>Abates</dt><dd id="s-kills"></dd></div><div><dt>Precisão</dt><dd id="s-acc"></dd></div></dl>
+  <button id="again" class="go">Jogar de novo</button>
+</section>
+<noscript>Ative o JavaScript para jogar.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
